@@ -1,19 +1,50 @@
-feature,coefficient
-buffer_time_min,-0.7066270107202773
-departure_delay_min,0.4067874207774732
-forecast_traffic_index,0.27563724330911643
-stop_position_pct,0.17472915194576205
-forecast_rain_mm,0.15582882640610832
-planned_stops,0.11003537424860807
-geo_quality_score,-0.10140919599561694
-vehicle_age_days,0.08326320472332875
-total_weight_kg,0.07261063072728606
-driver_tenure_days,-0.05440447228084106
-planned_distance_km,0.050074649655722656
-has_fragile,0.0413553797765765
-num_parcels,-0.021641765944393366
-typical_access_score,0.018744060472950103
-is_late_stop,-0.01854231996499429
-stops_per_km,-0.002227037304782651
-is_residential,0.0
-is_premium,0.0
+feature,source_table,definition,available_at,missing_value_treatment,dtype,role
+consignment_id,consignments,Unique id of the promise (the prediction unit),-,-,id,id
+route_id,consignments,Route the consignment is on,-,-,id,id
+depot_id,dispatch_runs,"Depot (used for segment evaluation, not a model input)",-,-,categorical,segment
+actual_departure_at,dispatch_runs,The prediction moment; used for chronological split,-,-,timestamp,time
+label_resolved_at,delivery_outcomes,"When the label became known (case_closed_at, else delivered_at) - NOT a feature; used for embargo",after dispatch,-,timestamp,label_time
+promise_missed,delivery_outcomes+consignments,"1 if not delivered, or delivered after promise_deadline_at",after dispatch,-,binary,target
+departure_delay_min,dispatch_runs,actual_departure_at - planned_departure_at (min),at departure,none expected; median if missing,numeric,feature
+planned_stops,dispatch_runs,Number of stops planned on the route,plan time,median + missing flag,numeric,feature
+planned_distance_km,dispatch_runs,Planned route distance,plan time,median + missing flag,numeric,feature
+planned_duration_minutes,dispatch_runs,Planned route duration,plan time,median + missing flag,numeric,feature
+stops_per_km,dispatch_runs,planned_stops / planned_distance_km (stop density),plan time,median + missing flag,numeric,feature
+planned_min_per_stop,dispatch_runs,planned_duration_minutes / planned_stops,plan time,median + missing flag,numeric,feature
+plan_to_departure_hours,dispatch_runs,Hours from plan_created_at to actual departure (how stale the plan is),at departure,median + missing flag,numeric,feature
+loading_to_departure_min,dispatch_runs,Minutes from loading_started_at to actual departure,at departure,median + missing flag,numeric,feature
+planned_stop_number,dispatch_stops,Planned sequence number of the stop,plan time,median + missing flag,numeric,feature
+stop_position_pct,dispatch_stops,"planned_stop_number / planned_stops (0-1, later = riskier)",plan time,median + missing flag,numeric,feature
+planned_service_minutes,dispatch_stops,Planned dwell time at the stop,plan time,median + missing flag,numeric,feature
+buffer_time_min,dispatch_stops+consignments,promise_deadline_at - planned_arrival_at (min),plan time,median + missing flag,numeric,feature
+eta_slack_min,dispatch_stops+consignments+runs,buffer_time_min - departure_delay_min: slack left before the deadline given the actual departure,at departure,median + missing flag,numeric,feature
+geo_quality_score,dispatch_stops,Geocode quality of the address (0-100),plan time,genuinely missing in raw data; median + missing flag,numeric,feature
+promise_window_hours,consignments,promise_deadline_at - booking_at (h),booking time,median + missing flag,numeric,feature
+booking_to_departure_hours,consignments+runs,actual_departure_at - booking_at (h),at departure,median + missing flag,numeric,feature
+contact_verified_before_dep,consignments,"1 if contact_verified_at <= actual departure, else 0 (later verification ignored)",at departure (timestamp filtered),0 when never/late verified (absence is informative),binary,feature
+typical_access_score,zones,Typical access score of the recipient zone,static reference,median + missing flag,numeric,feature
+avg_road_distance_km,zones,Average road distance of the zone,static reference,median + missing flag,numeric,feature
+num_parcels,parcels,COUNT of parcels in the consignment (aggregated before join),plan time,median + missing flag,numeric,feature
+total_weight_kg,parcels,SUM of parcel weights,plan time,median + missing flag,numeric,feature
+max_parcel_weight_kg,parcels,MAX parcel weight,plan time,median + missing flag,numeric,feature
+has_fragile,parcels,1 if any parcel is fragile,plan time,median + missing flag,binary,feature
+driver_tenure_days,drivers+runs,actual_departure_at - joined_on (days); negative -> NaN,at departure,median + missing flag,numeric,feature
+vehicle_age_days,vehicles+runs,actual_departure_at - commissioned_on (days); negative -> NaN,at departure,median + missing flag,numeric,feature
+forecast_rain_mm,forecast_updates,Rain forecast of the LATEST revision issued <= departure,<= departure (merge_asof backward),median + missing flag (no forecast yet),numeric,feature
+forecast_traffic_index,forecast_updates,Traffic index of the LATEST revision issued <= departure,<= departure (merge_asof backward),median + missing flag,numeric,feature
+forecast_age_min,forecast_updates+runs,Minutes between that forecast's issue time and departure,<= departure,median + missing flag,numeric,feature
+n_forecasts_pre_dep,forecast_updates+runs,Number of forecast revisions issued <= departure for the route,<= departure,0 when none,numeric,feature
+driver_hist_n,delivery_outcomes (history),Number of the driver's earlier consignments whose outcome was resolved BEFORE this departure,strictly before departure,0 when none,numeric,feature
+driver_hist_miss_rate,delivery_outcomes (history),Shrunk past miss rate of the driver (k=20 towards the network rate at that time),strictly before departure,NaN only at the very start; median + flag,numeric,feature
+zone_hist_n,delivery_outcomes (history),Earlier resolved consignments to the same zone,strictly before departure,0 when none,numeric,feature
+zone_hist_miss_rate,delivery_outcomes (history),Shrunk past miss rate of the recipient zone,strictly before departure,median + missing flag,numeric,feature
+depot_hist_n,delivery_outcomes (history),Earlier resolved consignments from the depot,strictly before departure,0 when none,numeric,feature
+depot_hist_miss_rate,delivery_outcomes (history),Shrunk past miss rate of the depot,strictly before departure,median + missing flag,numeric,feature
+dep_hour,dispatch_runs,Hour of actual departure,at departure,none,numeric,feature
+dep_dayofweek,dispatch_runs,Day of week of actual departure (0=Mon),at departure,none,numeric,feature
+service_tier,consignments,Service tier of the promise,booking time,'missing' category,categorical,feature
+recipient_type,consignments,Recipient type,booking time,'missing' category,categorical,feature
+building_access_type,dispatch_stops,Building access type at the stop,plan time,'missing' category,categorical,feature
+zone_type,zones,Zone type,static reference,'missing' category,categorical,feature
+vehicle_type,vehicles,Vehicle type,static reference,'missing' category,categorical,feature
+days_since_maintenance,maintenance_events,Days between latest maintenance `service_completed_at` <= departure and departure,at departure (filtered on completion time),median impute + missing flag,numeric,feature
